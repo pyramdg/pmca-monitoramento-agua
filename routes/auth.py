@@ -3,7 +3,6 @@ from fastapi import (
     Body,
     Cookie,
     Depends,
-    Header,
     HTTPException,
     Response,
     status,
@@ -37,6 +36,7 @@ from auth_utils import (
     hash_api_key,
     utc_now,
 )
+from dependencies import get_current_user as require_current_user
 from rate_limit import FailureRateLimiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -69,8 +69,9 @@ def register(user_data: UserCreate, db: Session = Depends(get_db)):
       -d '{"email":"user@example.com","password":"senha123"}'
     ```
     """
+    normalized_email = user_data.email.strip().lower()
     # Validar se email já existe
-    existing = db.query(User).filter(User.email == user_data.email).first()
+    existing = db.query(User).filter(User.email == normalized_email).first()
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -79,7 +80,7 @@ def register(user_data: UserCreate, db: Session = Depends(get_db)):
 
     # Criar novo usuário com senha hasheada
     user = User(
-        email=user_data.email,
+        email=normalized_email,
         password_hash=hash_password(user_data.password),
     )
     db.add(user)
@@ -114,7 +115,7 @@ def login(
             headers={"Retry-After": str(retry_after)},
         )
 
-    user = db.query(User).filter(User.email == credentials.email).first()
+    user = db.query(User).filter(User.email == login_key).first()
 
     if not user or not verify_password(credentials.password, user.password_hash):
         login_limiter.record_failure(login_key)
@@ -205,7 +206,7 @@ def logout(response: Response):
 @router.post("/api-key", response_model=APIKeyResponse)
 def generate_api_key(
     db: Session = Depends(get_db),
-    authorization: str = Header(None),
+    user: User = Depends(require_current_user),
 ):
     """
     Gerar API key para o dispositivo ESP32 usando JWT.
@@ -219,38 +220,6 @@ def generate_api_key(
       -H "Authorization: Bearer seu-access-token-jwt"
     ```
     """
-    if not authorization:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token JWT não fornecido",
-        )
-
-    # Extrair token do header "Bearer <token>"
-    try:
-        scheme, token = authorization.split()
-        if scheme.lower() != "bearer":
-            raise ValueError
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Formato de Authorization inválido",
-        )
-
-    # Validar token JWT
-    user_id = extract_user_id_from_token(token)
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token JWT inválido ou expirado",
-        )
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Usuário não encontrado",
-        )
-
     # Gerar API key para dispositivo
     api_key = secrets.token_urlsafe(32)
     expires_at = (
@@ -293,8 +262,7 @@ def generate_api_key(
 
 @router.get("/me", response_model=UserResponse)
 def get_current_user(
-    db: Session = Depends(get_db),
-    authorization: str = Header(None),
+    user: User = Depends(require_current_user),
 ):
     """
     Obter informações do usuário autenticado (via JWT).
@@ -305,43 +273,12 @@ def get_current_user(
       -H "Authorization: Bearer seu-access-token"
     ```
     """
-    if not authorization:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token JWT não fornecido",
-        )
-
-    try:
-        scheme, token = authorization.split()
-        if scheme.lower() != "bearer":
-            raise ValueError
-    except ValueError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Formato de Authorization inválido",
-        )
-
-    user_id = extract_user_id_from_token(token)
-    if not user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token JWT inválido ou expirado",
-        )
-
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Usuário não encontrado",
-        )
-
     return user
 
 
 @router.post("/me", response_model=UserResponse, include_in_schema=False)
 def get_current_user_legacy(
-    db: Session = Depends(get_db),
-    authorization: str = Header(None),
+    user: User = Depends(require_current_user),
 ):
     """Compatibilidade temporária com clientes que ainda usam POST."""
-    return get_current_user(db=db, authorization=authorization)
+    return user

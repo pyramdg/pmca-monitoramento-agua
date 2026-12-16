@@ -656,6 +656,73 @@ def test_dashboard_web_is_available():
     assert script.headers["cache-control"] == "no-cache, must-revalidate"
 
 
+def test_register_and_login_normalize_email():
+    reg = client.post(
+        "/auth/register",
+        json={"email": "  MixedCase@Example.COM ", "password": "strongpassword123"},
+    )
+    assert reg.status_code == 200
+    assert reg.json()["email"] == "mixedcase@example.com"
+
+    login = client.post(
+        "/auth/login",
+        json={"email": "MIXEDCASE@example.com", "password": "strongpassword123"},
+    )
+    assert login.status_code == 200
+    assert "access_token" in login.json()
+
+
+def test_inactive_user_rejected_on_me_and_api_key(test_user, auth_headers, db_session):
+    test_user.is_active = False
+    db_session.commit()
+
+    assert client.get("/auth/me", headers=auth_headers).status_code == 401
+    assert client.post("/auth/api-key", headers=auth_headers).status_code == 401
+
+
+def test_device_key_lists_only_own_readings(test_user, db_session):
+    key_a = "device-a-key-12345"
+    key_b = "device-b-key-12345"
+    device_a = Device(
+        user_id=test_user.id,
+        name="Medidor A",
+        api_key_hash=hash_api_key(key_a),
+    )
+    device_b = Device(
+        user_id=test_user.id,
+        name="Medidor B",
+        api_key_hash=hash_api_key(key_b),
+    )
+    db_session.add_all([device_a, device_b])
+    db_session.flush()
+
+    db_session.add_all(
+        [
+            Leitura(
+                user_id=test_user.id,
+                device_id=device_a.id,
+                fluxo_litros=1.5,
+                consumo_total=10.0,
+                timestamp=utc_now(),
+            ),
+            Leitura(
+                user_id=test_user.id,
+                device_id=device_b.id,
+                fluxo_litros=3.5,
+                consumo_total=20.0,
+                timestamp=utc_now(),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    response = client.get("/api/leituras", headers={"Authorization": f"Bearer {key_a}"})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) == 1
+    assert data[0]["fluxo_litros"] == 1.5
+
+
 if __name__ == "__main__":
     import pytest
 

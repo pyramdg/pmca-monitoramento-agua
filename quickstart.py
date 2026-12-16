@@ -11,7 +11,8 @@ Este script:
 
 import sys
 import os
-import shutil
+import re
+import secrets
 import subprocess
 
 
@@ -27,7 +28,18 @@ def check_env_file():
     """Verificar se .env existe"""
     if not os.path.exists(".env"):
         print("📝 Criando .env...")
-        shutil.copyfile(".env.example", ".env")
+        with open(".env.example", "r", encoding="utf-8") as src:
+            content = src.read()
+        generated_secret = secrets.token_urlsafe(32)
+        updated = re.sub(
+            r"^SECRET_KEY=.*$",
+            f"SECRET_KEY={generated_secret}",
+            content,
+            count=1,
+            flags=re.MULTILINE,
+        )
+        with open(".env", "w", encoding="utf-8") as dst:
+            dst.write(updated)
         print("✓ .env criado")
     else:
         print("✓ .env já existe")

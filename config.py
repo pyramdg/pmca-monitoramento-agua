@@ -28,6 +28,16 @@ if not SECRET_KEY:
     # Desenvolvimento local continua simples, mas sem um segredo público previsível.
     # Tokens locais deixam de valer quando o processo reinicia sem arquivo .env.
     SECRET_KEY = secrets.token_urlsafe(32)
+elif ENV != "development" and (
+    len(SECRET_KEY.strip()) < 32
+    or any(
+        placeholder in SECRET_KEY.lower()
+        for placeholder in ("mudeme", "seu-secret-key")
+    )
+):
+    raise RuntimeError(
+        "SECRET_KEY insegura ou de exemplo fora do ambiente de desenvolvimento"
+    )
 
 # API
 # A chave do aparelho permanece válida até ser trocada ou desativada.
@@ -55,6 +65,10 @@ LEAK_READING_MAX_GAP_SECONDS = max(
 )
 
 # CORS
-ALLOWED_ORIGINS = os.getenv(
-    "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5000"
-).split(",")
+ALLOWED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5000"
+    ).split(",")
+    if origin.strip()
+]

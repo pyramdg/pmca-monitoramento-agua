@@ -202,11 +202,12 @@ def listar_leituras(
     Query params:
     - limit: Número máximo de registros (default: 100)
     """
-    current_user, _ = identity
+    current_user, device = identity
+    query = db.query(Leitura).filter(Leitura.user_id == current_user.id)
+    if device is not None:
+        query = query.filter(Leitura.device_id == device.id)
     leituras = (
-        db.query(Leitura)
-        .filter(Leitura.user_id == current_user.id)
-        .order_by(Leitura.timestamp.desc())
+        query.order_by(Leitura.timestamp.desc())
         .limit(limit)
         .all()
     )

@@ -29,6 +29,9 @@ app = FastAPI(
     description="API para receber e monitorar dados de consumo de água via ESP32",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if ENV == "development" else None,
+    redoc_url="/redoc" if ENV == "development" else None,
+    openapi_url="/openapi.json" if ENV == "development" else None,
 )
 
 # CORS - Permitir requisições do frontend
@@ -36,8 +39,8 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 
